@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, Text, Form, Modal } from "./common";
+import { publicPath, routePath, api, Text, Form, Modal } from "./common";
 import "./accounts.css";
 
 const email = (
@@ -48,21 +48,21 @@ const newPassword = (
   </>
 );
 const back = (
-  <a className="auth-back" href="/login">
+  <a className="auth-back" href={publicPath("/login")}>
     <ArrowLeft />
     Back to sign in
   </a>
 );
 
 export function Auth({ brand, login, error }) {
-  const [screen, set] = useState(location.pathname);
+  const [screen, set] = useState(routePath());
   const [secret] = useState(() => location.hash.slice(1));
   useEffect(() => {
     if (screen === "/reset-password" && location.hash)
-      history.replaceState({}, "", screen);
+      history.replaceState({}, "", publicPath(screen));
   }, [screen]);
   function pending() {
-    history.replaceState({}, "", "/pending");
+    history.replaceState({}, "", publicPath("/pending"));
     set("/pending");
   }
   function validate(data) {
@@ -106,7 +106,7 @@ export function Auth({ brand, login, error }) {
           New accounts need administrator approval. Sign in again to check your
           status. If you already have an account, your password is unchanged.
         </p>
-        <a className="primary" href="/login">
+        <a className="primary" href={publicPath("/login")}>
           Go to sign in
         </a>
       </>
@@ -204,12 +204,12 @@ export function Auth({ brand, login, error }) {
             autoComplete="current-password"
             maxLength={256}
           />
-          <a className="forgot" href="/forgot-password">
+          <a className="forgot" href={publicPath("/forgot-password")}>
             Forgot password?
           </a>
         </Form>
         <div className="join">
-          New to Folio? <a href="/signup">Create an account</a>
+          New to Folio? <a href={publicPath("/signup")}>Create an account</a>
         </div>
       </>
     );
@@ -248,7 +248,7 @@ const reasons = {
     "Verify the account owner’s identity first. Anyone with the link can set a new password. A new link invalidates any previous one.",
 };
 export function Admin({ brand, logout }) {
-  const pending = location.pathname === "/admin/approvals";
+  const pending = routePath() === "/admin/approvals";
   const [people, list] = useState(null),
     [filter, set] = useState("all"),
     [query, search] = useState(""),
@@ -298,7 +298,7 @@ export function Admin({ brand, logout }) {
   async function submit() {
     const { u, action } = modal;
     const data = await api("admin/users/" + u.id + "/" + action, "POST", {});
-    if (data.path) show({ u, link: location.origin + data.path });
+    if (data.path) show({ u, link: location.origin + publicPath(data.path) });
     else {
       show(null);
       notify(u.email + " · " + names[data.state]);
@@ -310,7 +310,7 @@ export function Admin({ brand, logout }) {
       <header>
         {brand}
         <span>Administration</span>
-        <a href="/">
+        <a href={publicPath("/")}>
           <ArrowLeft />
           Workspace
         </a>
@@ -336,13 +336,16 @@ export function Admin({ brand, logout }) {
         </div>
         <nav>
           <a
-            href="/admin/approvals"
+            href={publicPath("/admin/approvals")}
             aria-current={pending ? "page" : undefined}
           >
             <ShieldCheck />
             Approvals <b>{queue.length}</b>
           </a>
-          <a href="/admin/users" aria-current={!pending ? "page" : undefined}>
+          <a
+            href={publicPath("/admin/users")}
+            aria-current={!pending ? "page" : undefined}
+          >
             <Users />
             Users <b>{users.length}</b>
           </a>

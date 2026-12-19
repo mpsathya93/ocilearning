@@ -1,0 +1,27 @@
+[Unit]
+Description=Folio workspace
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/folio/current
+User=folio
+Group=folio
+Environment=NODE_ENV=production
+Environment=PORT=3100
+Environment=PUBLIC_ORIGIN=https://album.backendlab.org
+Environment=FOLIO_PATH=/folio
+EnvironmentFile=/etc/folio/folio.env
+EnvironmentFile=/opt/folio/current/release.env
+ExecStart=/opt/folio/runtime/bin/node server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

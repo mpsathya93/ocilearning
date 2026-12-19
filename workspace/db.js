@@ -1,4 +1,5 @@
 import mysql from "mysql2/promise";
+import { connect } from "node:net";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
@@ -9,7 +10,12 @@ export const pool = mysql.createPool({
   database: env.DB_NAME || "notion_app",
   user: env.DB_USER,
   password: env.DB_PASSWORD,
-  host: env.DB_HOST || "localhost",
+  // HeatWave has a private IP, but its TLS certificate names the endpoint.
+  host: env.DB_TLS_NAME || env.DB_HOST || "localhost",
+  ...(env.DB_TLS_NAME && !env.DB_SOCKET
+    ? { stream: () => connect(Number(env.DB_PORT || 3306), env.DB_HOST) }
+    : {}),
+  connectTimeout: 8000,
   port: Number(env.DB_PORT || 3306),
   socketPath: env.DB_SOCKET,
   ssl: env.DB_SOCKET

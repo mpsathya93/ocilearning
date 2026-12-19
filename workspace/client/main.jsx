@@ -23,7 +23,16 @@ import {
   FilePlus,
   Table2,
 } from "lucide-react";
-import { Modal, Form, Text, api, dbUrl, pageUrl } from "./common";
+import {
+  publicPath,
+  routePath,
+  Modal,
+  Form,
+  Text,
+  api,
+  dbUrl,
+  pageUrl,
+} from "./common";
 import Database from "./Database";
 import Editor from "./Editor";
 import "./style.css";
@@ -107,7 +116,7 @@ function Workspace({ session, logout }) {
     [error, fail] = useState("");
   const guard = useRef(),
     seq = useRef(0),
-    current = useRef(location.pathname + location.search);
+    current = useRef(routePath() + location.search);
   const close = () => open(null),
     show = (title, content) => open({ title, content });
   async function refresh() {
@@ -121,7 +130,7 @@ function Workspace({ session, logout }) {
   }
   async function go(url, pop = false) {
     if (guard.current && !(await guard.current())) {
-      if (pop) history.pushState({}, "", current.current);
+      if (pop) history.pushState({}, "", publicPath(current.current));
       return;
     }
     const generation = ++seq.current;
@@ -151,8 +160,8 @@ function Workspace({ session, logout }) {
       expand((a) => ({ ...a, ...branch }));
       set({ item, type, generation });
       current.current = url;
-      if (!pop) history.pushState({}, "", url);
-      else history.replaceState({}, "", url);
+      if (!pop) history.pushState({}, "", publicPath(url));
+      else history.replaceState({}, "", publicPath(url));
       document.title = (item?.name || item?.title || "Home") + " · Folio";
       document.querySelector("main")?.scrollTo(0, 0);
     } catch (e) {
@@ -161,8 +170,8 @@ function Workspace({ session, logout }) {
     }
   }
   useEffect(() => {
-    go(/^\/(p|db)\//.test(location.pathname) ? current.current : null, true);
-    const pop = () => go(location.pathname + location.search, true);
+    go(/^\/(p|db)\//.test(routePath()) ? current.current : null, true);
+    const pop = () => go(routePath() + location.search, true);
     const shortcut = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
@@ -415,7 +424,7 @@ function Workspace({ session, logout }) {
           <button
             onClick={async () => {
               if (!guard.current || (await guard.current()))
-                location.assign("/admin/approvals");
+                location.assign(publicPath("/admin/approvals"));
             }}
           >
             <ShieldCheck />
@@ -589,7 +598,7 @@ function App() {
   if (session === undefined) return null;
   const logout = async () => {
     await api("logout", "POST", {});
-    history.replaceState({}, "", "/");
+    history.replaceState({}, "", publicPath("/"));
     set(null);
   };
   async function login(data) {
@@ -597,9 +606,9 @@ function App() {
     const next = await api("session");
     set(next);
   }
-  if (!session || location.pathname === "/reset-password")
+  if (!session || routePath() === "/reset-password")
     return <Auth brand={<Brand />} login={login} error={error} />;
-  if (location.pathname.startsWith("/admin/")) {
+  if (routePath().startsWith("/admin/")) {
     if (session.user.isAdmin)
       return <Admin brand={<Brand />} logout={logout} />;
     return (
@@ -608,7 +617,7 @@ function App() {
           <Brand />
           <h1>Administrator access required</h1>
           <p>Your account cannot review users.</p>
-          <a href="/">Return to workspace</a>
+          <a href={publicPath("/")}>Return to workspace</a>
           <button onClick={logout}>Sign out</button>
         </section>
       </div>

@@ -2,6 +2,7 @@ import express from "express";
 import { ZodError } from "zod";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { check, inspect, token, transaction } from "./db.js";
 import {
   register,
@@ -17,6 +18,13 @@ import { collections } from "./collections.js";
 
 const publicDir = fileURLToPath(new URL("./public/", import.meta.url));
 export const app = express();
+const prefix = process.env.FOLIO_PATH || "";
+check(["", "/folio"].includes(prefix), 500, "invalid_folio_path");
+const site = express.Router();
+const index = readFileSync(publicDir + "index.html", "utf8").replaceAll(
+  '"/assets/',
+  '"' + prefix + "/assets/",
+);
 const api = express.Router();
 const sessions = new Map(),
   attempts = new Map();
@@ -29,6 +37,7 @@ setInterval(() => {
     if (s.until < Date.now()) attempts.delete(key);
 }, 60000).unref();
 app.disable("x-powered-by");
+if (production) app.set("trust proxy", "loopback");
 app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
@@ -38,7 +47,17 @@ app.use((req, res, next) => {
   });
   next();
 });
-app.use("/api/v1", api);
+app.use(prefix || "/", site);
+site.get("/healthz", async (_, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    await transaction((q) => q("SELECT user_id FROM folio_accounts LIMIT 1"));
+    res.json({ ok: true, release: process.env.FOLIO_RELEASE || "development" });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
+site.use("/api/v1", api);
 api.use((req, res, next) => {
   req.requestId = token().slice(0, 16);
   res.set("Cache-Control", "no-store");
@@ -112,14 +131,14 @@ api.post("/login", async (req, res) => {
       secure: production,
       httpOnly: true,
       sameSite: "strict",
-      path: "/",
+      path: prefix + "/",
       maxAge,
     })
     .json({ ok: true });
 });
 api.post("/logout", (req, res) => {
   sessions.delete(req.sid);
-  res.clearCookie(cookie).json({ ok: true });
+  res.clearCookie(cookie, { path: prefix + "/" }).json({ ok: true });
 });
 api.use(async (req, res, next) => {
   const s = sessions.get(req.sid);
@@ -174,9 +193,11 @@ api.use((e, req, res, next) => {
     changes: e.changes,
   });
 });
-app.use(express.static(publicDir));
-app.get(
+site.use("/assets", express.static(publicDir + "assets"));
+site.get(
   [
+    "/",
+    /^\/(p|db)\/\d+$/,
     "/login",
     "/signup",
     "/pending",
@@ -185,9 +206,8 @@ app.get(
     "/admin/users",
     "/admin/approvals",
   ],
-  (_, res) => res.sendFile(publicDir + "index.html"),
+  (_, res) => res.set("Cache-Control", "no-cache").type("html").send(index),
 );
-app.get(/^\/(p|db)\/\d+$/, (_, res) => res.sendFile(publicDir + "index.html"));
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href

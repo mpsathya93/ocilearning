@@ -1,6 +1,14 @@
 # Folio
 
-A standalone Node.js and React workspace for the existing notion_app MySQL database. The Java album, its admin console and its deployment workflow remain separate.
+A standalone Node.js and React workspace for the existing notion_app MySQL database. The Java album and its SQL console remain separate.
+
+## OCI release
+
+The shared GitHub Actions workflow deploys Folio changes on pushes to main. The album keeps its own service and release script. Nginx serves Folio at https://album.backendlab.org/folio/ and forwards that prefix intact to loopback port 3100. Check /folio/healthz for the deployed revision and MySQL connectivity.
+
+The VM needs the existing album HTTPS site, Ubuntu x86_64, and a root-only /etc/folio/folio.env containing DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_TLS_NAME and DB_CA. DB_TLS_NAME is the certificate name for the private endpoint. DB_CA points to a CA file readable by the folio service. Use a separate schema-scoped login restricted to the VM. The release does not run database migrations or provision users.
+
+Each release validates the schema, checks Nginx configuration, switches /opt/folio/current and tests local and HTTPS health. Failed activation restores the previous release. Use `sudo journalctl -u folio.service` for diagnostics. Retained releases and rollback configs are under /opt/folio. During CLI recovery, set FOLIO_PATH=/folio and PUBLIC_ORIGIN=https://album.backendlab.org.
 
 ## Run with your existing schema
 

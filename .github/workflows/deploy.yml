@@ -1,20 +1,30 @@
-name: Deploy Talking Photo Album
+name: Deploy Folio and Talking Photo Album
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: oci-production
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
-      - name: Deploy over SSH
+      - name: Configure SSH with the verified VM host key
         env:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
@@ -24,5 +34,24 @@ jobs:
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$OCI_SSH_PRIVATE_KEY" > "$HOME/.ssh/oci_key"
           chmod 600 "$HOME/.ssh/oci_key"
-          ssh-keyscan -H "$OCI_HOST" >> "$HOME/.ssh/known_hosts"
+          printf '%s %s\n' "$OCI_HOST" 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAiw/N5xCgCwT7AhFTgKDlPIZr8i3zCKHOr8jaWmr8Dh' > "$HOME/.ssh/known_hosts"
+
+      - name: Deploy Folio and check MySQL and HTTPS
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE" ] && git diff --quiet "$BEFORE" HEAD -- workspace 'deploy/folio*' .github/workflows/deploy.yml; then
+            exit 0
+          fi
+          OCI_SSH_KEY="$HOME/.ssh/oci_key" bash deploy/folio-deploy.sh
+
+      - name: Deploy the album when its files change
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE" ] && git diff --quiet "$BEFORE" HEAD -- Hello.java deploy/deploy.sh deploy/talking-photo-album.service; then
+            exit 0
+          fi
           OCI_HOST="$OCI_HOST" OCI_SSH_KEY="$HOME/.ssh/oci_key" ./deploy/deploy.sh

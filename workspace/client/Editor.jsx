@@ -10,7 +10,7 @@ import {
   Check,
   GripVertical,
 } from "lucide-react";
-import { api, Modal, pageUrl, dbUrl } from "./common";
+import { publicPath, api, Modal, pageUrl, dbUrl } from "./common";
 import { Value, CellEdit } from "./Database";
 
 const labels = {
@@ -161,7 +161,8 @@ export default function Editor({
       select(null);
       rowSet(await api(rowPath));
     } catch (e) {
-      if ([401, 403, 404].includes(e.status)) return location.replace("/");
+      if ([401, 403, 404].includes(e.status))
+        return location.replace(publicPath("/"));
       fieldFail(e.message);
     } finally {
       s.updating = false;
@@ -219,7 +220,7 @@ export default function Editor({
       } catch (e) {
         if ([401, 403, 404].includes(e.status)) {
           s.dirty = false;
-          location.replace("/");
+          location.replace(publicPath("/"));
           return false;
         }
         s.dirty = s.failed = true;
@@ -403,7 +404,7 @@ export default function Editor({
                     "1",
                   );
                   s.dirty = false;
-                  location.assign(pageUrl(p.id));
+                  location.assign(publicPath(pageUrl(p.id)));
                 }}
               >
                 Save as private copy

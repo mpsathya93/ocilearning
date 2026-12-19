@@ -1,7 +1,10 @@
 import React, { useRef, useEffect } from "react";
 import { X } from "lucide-react";
+const prefix = location.pathname.startsWith("/folio/") ? "/folio" : "";
+export const publicPath = (path) => prefix + path;
+export const routePath = () => location.pathname.slice(prefix.length);
 export async function api(path, method = "GET", data, rev) {
-  const res = await fetch("/api/v1/" + path, {
+  const res = await fetch(publicPath("/api/v1/" + path), {
     method,
     credentials: "same-origin",
     headers: {

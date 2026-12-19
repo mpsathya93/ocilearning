@@ -13,7 +13,7 @@ try {
     console.log(
       "Private reset link, expires in 20 minutes:",
       new URL(
-        path,
+        (process.env.FOLIO_PATH || "") + path,
         process.env.PUBLIC_ORIGIN ||
           "http://127.0.0.1:" + (process.env.PORT || 3100),
       ).href,
