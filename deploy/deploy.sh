@@ -10,11 +10,23 @@ test -f "Hello.java"
 test -r "$SSH_KEY"
 
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new)
-scp "${SSH_OPTS[@]}" Hello.java "$SERVER:/tmp/Hello.java"
+scp "${SSH_OPTS[@]}" Hello.java deploy/talking-photo-album.service "$SERVER:/tmp/"
 ssh "${SSH_OPTS[@]}" "$SERVER" <<'REMOTE'
 set -euo pipefail
+CONNECTOR_VERSION="8.4.0"
+CONNECTOR="/opt/talking-photo-album/lib/mysql-connector-j-${CONNECTOR_VERSION}.jar"
+sudo install -d -o album -g album -m 750 /opt/talking-photo-album/lib
+if ! sudo test -s "$CONNECTOR"; then
+  sudo curl --fail --location --silent --show-error \
+    --output "$CONNECTOR" \
+    "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/${CONNECTOR_VERSION}/mysql-connector-j-${CONNECTOR_VERSION}.jar"
+  sudo chown album:album "$CONNECTOR"
+  sudo chmod 640 "$CONNECTOR"
+fi
 sudo install -o album -g album -m 640 /tmp/Hello.java /opt/talking-photo-album/Hello.java
-sudo -u album javac -d /opt/talking-photo-album /opt/talking-photo-album/Hello.java
+sudo install -o root -g root -m 644 /tmp/talking-photo-album.service /etc/systemd/system/talking-photo-album.service
+sudo -u album javac -cp "$CONNECTOR" -d /opt/talking-photo-album /opt/talking-photo-album/Hello.java
+sudo systemctl daemon-reload
 sudo systemctl restart talking-photo-album.service
 sudo systemctl is-active --quiet talking-photo-album.service
 REMOTE

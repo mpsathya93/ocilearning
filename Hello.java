@@ -8,6 +8,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -24,6 +31,15 @@ import java.util.regex.Pattern;
 public class Hello {
   private static final int PORT = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
   private static final long MAX_UPLOAD = 50L * 1024 * 1024;
+  private static final int MAX_SQL = 1_000_000;
+  private static final String DB_HOST = System.getenv().getOrDefault("DB_HOST", "").trim();
+  private static final int DB_PORT = Integer.parseInt(System.getenv().getOrDefault("DB_PORT", "3306"));
+  private static final String DB_NAME = System.getenv().getOrDefault("DB_NAME", "").trim();
+  private static final String DB_USER = System.getenv().getOrDefault("DB_USER", "");
+  private static final String DB_PASSWORD = System.getenv().getOrDefault("DB_PASSWORD", "");
+  private static final String DB_SSL = System.getenv().getOrDefault("DB_SSL", "REQUIRED");
+  private static final String ADMIN_USER = System.getenv().getOrDefault("ADMIN_USER", "");
+  private static final String ADMIN_PASSWORD = System.getenv().getOrDefault("ADMIN_PASSWORD", "");
   private static final Path DATA = Path.of(
       System.getenv().getOrDefault("ALBUM_DATA", "/var/lib/talking-photo-album"));
   private static final Pattern BOUNDARY = Pattern.compile("boundary=\\\"?([^;\\\"]+)");
@@ -32,6 +48,8 @@ public class Hello {
     Files.createDirectories(DATA);
     HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", PORT), 0);
     server.createContext("/api/memories", Hello::handleApi);
+    server.createContext("/api/admin/sql", Hello::handleSqlApi);
+    server.createContext("/admin/sql", Hello::handleSqlPage);
     server.createContext("/media", Hello::handleMedia);
     server.createContext("/", Hello::handleHome);
     server.setExecutor(Executors.newFixedThreadPool(8));
@@ -45,6 +63,116 @@ public class Hello {
       return;
     }
     send(exchange, 200, PAGE, "text/html; charset=utf-8");
+  }
+
+  private static void handleSqlPage(HttpExchange exchange) throws IOException {
+    if (!exchange.getRequestMethod().equalsIgnoreCase("GET")
+        || !exchange.getRequestURI().getPath().equals("/admin/sql")) {
+      send(exchange, 404, "Not found", "text/plain; charset=utf-8");
+      return;
+    }
+    if (!authorizeAdmin(exchange)) return;
+    send(exchange, 200, SQL_PAGE, "text/html; charset=utf-8");
+  }
+
+  private static void handleSqlApi(HttpExchange exchange) throws IOException {
+    if (!authorizeAdmin(exchange)) return;
+    if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
+      send(exchange, 405, "Method not allowed", "text/plain; charset=utf-8");
+      return;
+    }
+    byte[] body = exchange.getRequestBody().readAllBytes();
+    if (body.length > MAX_SQL) {
+      send(exchange, 413, "SQL statement is too large", "text/plain; charset=utf-8");
+      return;
+    }
+    String sql = new String(body, StandardCharsets.UTF_8).trim();
+    if (sql.isBlank()) {
+      send(exchange, 400, "SQL statement is required", "text/plain; charset=utf-8");
+      return;
+    }
+    try {
+      send(exchange, 200, executeSql(sql), "application/json; charset=utf-8");
+    } catch (SQLException error) {
+      send(exchange, 500, "{\"error\":\"" + esc(error.getMessage() == null ? "Database error" : error.getMessage()) + "\"}",
+          "application/json; charset=utf-8");
+    }
+  }
+
+  private static boolean authorizeAdmin(HttpExchange exchange) throws IOException {
+    exchange.getResponseHeaders().set("Cache-Control", "no-store");
+    if (!databaseConfigured()) {
+      send(exchange, 503, "SQL admin is not configured", "text/plain; charset=utf-8");
+      return false;
+    }
+    String header = exchange.getRequestHeaders().getFirst("Authorization");
+    String supplied = "";
+    if (header != null && header.regionMatches(true, 0, "Basic ", 0, 6)) {
+      try {
+        supplied = new String(Base64.getDecoder().decode(header.substring(6).trim()), StandardCharsets.UTF_8);
+      } catch (IllegalArgumentException ignored) {
+        // Fall through to the normal unauthorized response.
+      }
+    }
+    String expected = ADMIN_USER + ":" + ADMIN_PASSWORD;
+    String actual = supplied;
+    boolean valid = MessageDigest.isEqual(
+        actual.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
+    if (!valid) {
+      exchange.getResponseHeaders().set("WWW-Authenticate", "Basic realm=\"Talking Photo Album SQL\"");
+      send(exchange, 401, "Authentication required", "text/plain; charset=utf-8");
+      return false;
+    }
+    return true;
+  }
+
+  private static boolean databaseConfigured() {
+    return !DB_HOST.isBlank() && !DB_USER.isBlank() && !DB_PASSWORD.isBlank()
+        && !ADMIN_USER.isBlank() && !ADMIN_PASSWORD.isBlank();
+  }
+
+  private static String executeSql(String sql) throws SQLException {
+    try (Connection connection = DriverManager.getConnection(jdbcUrl(), DB_USER, DB_PASSWORD);
+         Statement statement = connection.createStatement()) {
+      boolean hasResult = statement.execute(sql);
+      if (!hasResult) {
+        return "{\"ok\":true,\"updateCount\":" + statement.getUpdateCount() + "}";
+      }
+
+      try (ResultSet results = statement.getResultSet()) {
+        ResultSetMetaData meta = results.getMetaData();
+        StringBuilder json = new StringBuilder("{\"ok\":true,\"columns\":[");
+        for (int column = 1; column <= meta.getColumnCount(); column++) {
+          if (column > 1) json.append(',');
+          json.append('"').append(esc(meta.getColumnLabel(column))).append('"');
+        }
+        json.append("],\"rows\":[");
+        int rowCount = 0;
+        while (results.next() && rowCount < 5000) {
+          if (rowCount++ > 0) json.append(',');
+          json.append('[');
+          for (int column = 1; column <= meta.getColumnCount(); column++) {
+            if (column > 1) json.append(',');
+            json.append(jsonValue(results.getObject(column)));
+          }
+          json.append(']');
+        }
+        json.append("],\"truncated\":").append(results.next()).append('}');
+        return json.toString();
+      }
+    }
+  }
+
+  private static String jdbcUrl() {
+    String database = DB_NAME.isBlank() ? "/" : "/" + DB_NAME;
+    return "jdbc:mysql://" + DB_HOST + ":" + DB_PORT + database
+        + "?sslMode=" + DB_SSL + "&serverTimezone=UTC";
+  }
+
+  private static String jsonValue(Object value) {
+    if (value == null) return "null";
+    if (value instanceof Number || value instanceof Boolean) return value.toString();
+    return "\"" + esc(String.valueOf(value)) + "\"";
   }
 
   private static void handleApi(HttpExchange exchange) throws IOException {
@@ -252,6 +380,22 @@ public class Hello {
       this.name = name; this.filename = filename; this.contentType = contentType; this.data = data;
     }
   }
+
+  private static final String SQL_PAGE = String.join("\n",
+      "<!doctype html>",
+      "<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
+      "<title>SQL Admin · Talking Photo Album</title>",
+      "<style>",
+      ":root{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e5e7eb;background:#111827}body{max-width:1200px;margin:0 auto;padding:28px}h1{font:700 2rem system-ui,sans-serif;margin:0 0 8px}p{color:#9ca3af;font:14px system-ui,sans-serif}.warning{padding:13px 15px;margin:20px 0;border:1px solid #92400e;border-radius:10px;background:#451a03;color:#fcd34d;font:14px system-ui,sans-serif}textarea{display:block;width:100%;min-height:180px;padding:15px;box-sizing:border-box;resize:vertical;border:1px solid #374151;border-radius:10px;background:#030712;color:#d1fae5;font:14px/1.5 inherit}button{margin:12px 0;padding:11px 18px;border:0;border-radius:8px;background:#8b5cf6;color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}button:disabled{opacity:.6;cursor:wait}#status{min-height:1.5em;color:#a7f3d0;font:14px system-ui,sans-serif}.table-wrap{overflow:auto;margin-top:15px;border:1px solid #374151;border-radius:10px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px 11px;text-align:left;white-space:pre-wrap;border-bottom:1px solid #1f2937}th{color:#c4b5fd;background:#1f2937}td{color:#d1d5db;vertical-align:top}code{color:#c4b5fd}",
+      "</style></head><body><h1>SQL Admin Console</h1><p>Connected with the database credentials configured for this application.</p>",
+      "<div class=\"warning\">This console can create, alter, and drop anything permitted by the configured database user. Run one statement at a time and keep this page private.</div>",
+      "<textarea id=\"sql\" spellcheck=\"false\" placeholder=\"CREATE TABLE example (id INT PRIMARY KEY);\"></textarea><button id=\"run\">Run SQL</button><div id=\"status\"></div><div id=\"result\"></div>",
+      "<script>",
+      "const sql=document.querySelector('#sql'),run=document.querySelector('#run'),status=document.querySelector('#status'),result=document.querySelector('#result');",
+      "const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};",
+      "function showTable(data){result.replaceChildren();if(!data.columns){return}const wrap=node('div'),table=node('table'),head=node('tr'),thead=node('thead');for(const col of data.columns)head.append(node('th',col));thead.append(head);table.append(thead);const body=node('tbody');for(const row of data.rows){const tr=node('tr');for(const value of row)tr.append(node('td',value===null?'NULL':String(value)));body.append(tr)}table.append(body);wrap.className='table-wrap';wrap.append(table);result.append(wrap)}",
+      "run.addEventListener('click',async()=>{const statement=sql.value.trim();if(!statement){status.textContent='Enter a SQL statement first.';return}run.disabled=true;status.textContent='Running…';result.replaceChildren();try{const r=await fetch('/api/admin/sql',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:statement});const data=await r.json();if(!r.ok)throw new Error(data.error||'SQL request failed');status.textContent=data.columns?'Returned '+data.rows.length+' row(s).'+(data.truncated?' More rows were omitted.':''):('Statement completed. Updated '+data.updateCount+' row(s).');showTable(data)}catch(error){status.textContent=error.message}finally{run.disabled=false}});",
+      "</script></body></html>");
 
   private static final String PAGE = String.join("\n",
       "<!doctype html>",

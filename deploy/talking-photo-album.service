@@ -4,9 +4,10 @@ After=network.target
 
 [Service]
 WorkingDirectory=/opt/talking-photo-album
-ExecStart=/usr/bin/java -cp /opt/talking-photo-album Hello
+ExecStart=/usr/bin/java -cp /opt/talking-photo-album:/opt/talking-photo-album/lib/* Hello
 Environment=PORT=8080
 Environment=ALBUM_DATA=/var/lib/talking-photo-album
+EnvironmentFile=-/etc/talking-photo-album/db.env
 User=album
 Group=album
 Restart=always
