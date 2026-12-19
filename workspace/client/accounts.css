@@ -1,0 +1,222 @@
+.login a,
+.admin a {
+  color: #275fcf;
+  text-decoration: none;
+  font-weight: 550;
+}
+.login a:hover,
+.admin a:hover {
+  text-decoration: underline;
+}
+.login a.primary {
+  display: flex;
+  color: white;
+  text-decoration: none;
+}
+.login .forgot {
+  font-size: 13px;
+  justify-self: end;
+  margin-top: -7px;
+}
+.login .join {
+  margin-top: 24px;
+  text-align: center;
+  color: var(--dim);
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.auth-back,
+.admin a,
+.admin-title,
+.admin-find,
+.admin-find label,
+.identity,
+.person,
+.no-users,
+.auth-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.auth-back {
+  justify-content: center;
+  margin-top: 20px;
+}
+.auth-icon,
+.identity > span {
+  display: grid;
+  place-items: center;
+  background: var(--pale);
+  color: #2256bc;
+  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+}
+.auth-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.admin > header {
+  height: 68px;
+  padding: 0 5vw;
+  border-bottom: 1px solid var(--line);
+  gap: 20px;
+}
+.admin > header .brand {
+  margin: 0;
+}
+.admin > header > span {
+  border-left: 1px solid #d8dce4;
+  color: var(--dim);
+  padding-left: 20px;
+}
+.admin > header a {
+  margin-left: auto;
+}
+.admin article {
+  max-width: 1160px;
+}
+.admin-title,
+.admin-find {
+  justify-content: space-between;
+}
+.admin-title p {
+  margin: 6px 0 0;
+}
+.admin nav {
+  margin: 32px 0 24px;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.admin nav a {
+  padding: 10px 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  text-decoration: none;
+}
+.admin nav a[aria-current] {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.admin nav b {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #eff2f8;
+}
+.admin-find label {
+  width: min(340px, 100%);
+  position: relative;
+}
+.admin-find svg {
+  position: absolute;
+  left: 12px;
+  color: var(--dim);
+}
+.admin-find input[type="search"] {
+  padding-left: 36px;
+  font-weight: 400;
+}
+.admin-find select {
+  width: 145px;
+}
+.admin-find {
+  margin-bottom: 18px;
+}
+.people,
+.no-users {
+  border: 1px solid #e4e7ee;
+  border-radius: 13px;
+}
+.no-users {
+  justify-content: center;
+  flex-direction: column;
+  min-height: 210px;
+  color: var(--dim);
+}
+.no-users svg {
+  width: 25px;
+  height: 25px;
+}
+.person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 155px minmax(260px, auto);
+  padding: 18px 22px;
+  overflow-wrap: anywhere;
+}
+.person + .person {
+  border-top: 1px solid var(--line);
+}
+.person .wrap {
+  justify-content: end;
+}
+.identity > span {
+  margin: 0;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-weight: 600;
+}
+.person small {
+  margin-top: 4px;
+}
+.badge {
+  font-size: 12px;
+  border-radius: 14px;
+  font-weight: 550;
+  padding: 3px 9px;
+  color: #804809;
+  background: #fff3d9;
+}
+.badge.approved {
+  color: #146545;
+  background: #def6e9;
+}
+.badge.rejected,
+.badge.suspended {
+  color: #9f3b32;
+  background: #ffebe9;
+}
+.admin dialog strong {
+  overflow-wrap: anywhere;
+}
+.admin dialog input {
+  margin-bottom: 10px;
+}
+@media (max-width: 780px) {
+  .admin > header > span,
+  .identity > span {
+    display: none;
+  }
+  .admin > header {
+    gap: 8px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .admin-title {
+    align-items: start;
+  }
+  .person {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 15px;
+  }
+  .person .wrap {
+    grid-column: 1/-1;
+    justify-content: start;
+  }
+  .admin nav {
+    margin-top: 18px;
+  }
+  .admin nav a {
+    gap: 4px;
+  }
+  .admin-find select {
+    width: 110px;
+    flex: none;
+  }
+  .admin-title h1 {
+    font-size: 26px;
+  }
+}

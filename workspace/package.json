@@ -9,7 +9,9 @@
     "build": "esbuild client/main.jsx --bundle --minify --outdir=public/assets",
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "setup": "node provision.js"
+    "setup": "node provision.js",
+    "setup:admin": "node admin.js",
+    "recover:admin": "node admin.js recover"
   },
   "dependencies": {
     "express": "5.2.1",

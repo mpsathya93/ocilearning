@@ -18,7 +18,7 @@ import {
   Ellipsis,
   Layers,
   House,
-  LockKeyhole,
+  ShieldCheck,
   BookOpen,
   FilePlus,
   Table2,
@@ -27,6 +27,7 @@ import { Modal, Form, Text, api, dbUrl, pageUrl } from "./common";
 import Database from "./Database";
 import Editor from "./Editor";
 import "./style.css";
+import { Auth, Admin } from "./Accounts";
 
 function Brand() {
   return (
@@ -160,7 +161,7 @@ function Workspace({ session, logout }) {
     }
   }
   useEffect(() => {
-    go(location.pathname === "/" ? null : current.current, true);
+    go(/^\/(p|db)\//.test(location.pathname) ? current.current : null, true);
     const pop = () => go(location.pathname + location.search, true);
     const shortcut = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -410,6 +411,17 @@ function Workspace({ session, logout }) {
           <Trash2 />
           Trash
         </button>
+        {session.user.isAdmin && (
+          <button
+            onClick={async () => {
+              if (!guard.current || (await guard.current()))
+                location.assign("/admin/approvals");
+            }}
+          >
+            <ShieldCheck />
+            Administration
+          </button>
+        )}
         {session.projects && (
           <>
             <div className="caption">
@@ -580,46 +592,32 @@ function App() {
     history.replaceState({}, "", "/");
     set(null);
   };
-  if (session)
-    return session.workspaces.length ? (
-      <Workspace session={session} logout={logout} />
-    ) : (
-      <button onClick={logout}>No active workspace · Sign out</button>
+  async function login(data) {
+    await api("login", "POST", data);
+    const next = await api("session");
+    set(next);
+  }
+  if (!session || location.pathname === "/reset-password")
+    return <Auth brand={<Brand />} login={login} error={error} />;
+  if (location.pathname.startsWith("/admin/")) {
+    if (session.user.isAdmin)
+      return <Admin brand={<Brand />} logout={logout} />;
+    return (
+      <div className="login">
+        <section>
+          <Brand />
+          <h1>Administrator access required</h1>
+          <p>Your account cannot review users.</p>
+          <a href="/">Return to workspace</a>
+          <button onClick={logout}>Sign out</button>
+        </section>
+      </div>
     );
-  return (
-    <div className="login">
-      <section>
-        <Brand />
-        <h1>Welcome back</h1>
-        <p>Sign in to your workspace.</p>
-        {error && <p role="alert">{error}</p>}
-        <Form
-          label="Sign in"
-          submit={async (data) => {
-            await api("login", "POST", data);
-            set(await api("session"));
-          }}
-        >
-          <Text
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            placeholder="you@example.com"
-          />
-          <Text
-            label="Password"
-            type="password"
-            name="password"
-            autoComplete="current-password"
-          />
-        </Form>
-        <small>
-          <LockKeyhole />
-          Private workspace
-        </small>
-      </section>
-    </div>
+  }
+  return session.workspaces.length ? (
+    <Workspace session={session} logout={logout} />
+  ) : (
+    <button onClick={logout}>No active workspace · Sign out</button>
   );
 }
 createRoot(document.getElementById("root")).render(<App />);

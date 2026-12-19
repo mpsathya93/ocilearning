@@ -18,6 +18,17 @@ export async function api(path, method = "GET", data, rev) {
       window.dispatchEvent(new Event("signedout"));
     const messages = {
       invalid_login: "Email or password incorrect.",
+      account_rejected:
+        "Your request was declined. Contact your administrator.",
+      account_suspended:
+        "Your account is suspended. Contact your administrator.",
+      invalid_reset:
+        "This reset link is invalid or has expired. Request another link.",
+      reviewed_already:
+        "This account has already changed. Close this dialog and refresh.",
+      no_reset_request:
+        "This request has already been handled. Refresh the list.",
+      try_later: "Too many requests. Try again in a minute.",
       stale_revision:
         "This page changed in another tab. Reload before trying again.",
       not_found: "This page is unavailable.",

@@ -43,10 +43,13 @@ export async function transaction(fn, write = false) {
   }
 }
 export async function inspect() {
-  const schema = await readFile(
-    new URL("./notion_schema.sql", import.meta.url),
-    "utf8",
-  );
+  const schema = (
+    await Promise.all(
+      ["notion_schema.sql", "account_access.sql"].map((file) =>
+        readFile(new URL(file, import.meta.url), "utf8"),
+      ),
+    )
+  ).join("\n");
   const columns = await transaction((q) =>
     q(
       "SELECT TABLE_NAME t,COLUMN_NAME c FROM information_schema.columns WHERE table_schema=DATABASE()",
@@ -54,11 +57,19 @@ export async function inspect() {
   );
   const present = new Set(columns.map((r) => r.t + "." + r.c));
   for (const [, table, body] of schema.matchAll(
-    /CREATE TABLE (\w+) \(([\s\S]*?)\n\) ENGINE/g,
+    /CREATE TABLE (?:IF NOT EXISTS )?(\w+) \(([\s\S]*?)\n\) ENGINE/g,
   )) {
     for (const [, col] of body.matchAll(/^  ([a-z_]+) [A-Z]/gm)) {
       if (!present.has(table + "." + col))
-        throw Error("Missing column " + table + "." + col);
+        throw Error(
+          "Missing column " +
+            table +
+            "." +
+            col +
+            (table === "folio_accounts"
+              ? ". Apply account_access.sql first."
+              : ""),
+        );
     }
   }
 }
@@ -83,14 +94,22 @@ const derive = (password, salt) =>
 export async function verify(password, hash) {
   const [salt, key] = (hash || "").split(":");
   const candidate = await derive(password, salt || token());
-  return !!key && timingSafeEqual(candidate, Buffer.from(key, "hex"));
+  return (
+    /^[0-9a-f]{128}$/.test(key || "") &&
+    timingSafeEqual(candidate, Buffer.from(key, "hex"))
+  );
 }
-export async function provision(email, name, password) {
-  email = z.string().trim().email().max(254).parse(email).toLowerCase();
-  name = z.string().trim().min(1).max(160).parse(name);
+export const accountEmail = z.string().trim().email().max(254).toLowerCase();
+export const displayName = z.string().trim().min(1).max(160);
+export async function passwordHash(password) {
   z.string().min(12).max(256).parse(password);
-  const salt = token(),
-    hash = salt + ":" + (await derive(password, salt)).toString("hex");
+  const salt = token();
+  return salt + ":" + (await derive(password, salt)).toString("hex");
+}
+export async function provision(email, name, password, { admin = false } = {}) {
+  email = accountEmail.parse(email);
+  name = displayName.parse(name);
+  const hash = await passwordHash(password);
   return transaction(async (q) => {
     await q(
       "INSERT INTO users(email,display_name,password_hash) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=id",
@@ -99,29 +118,54 @@ export async function provision(email, name, password) {
       hash,
     );
     const [user] = await q(
-      "SELECT id,disabled_at FROM users WHERE email=? FOR UPDATE",
+      "SELECT id,disabled_at,password_hash FROM users WHERE email=? FOR UPDATE",
       email,
     );
     check(!user.disabled_at, 403, "disabled");
-    const [existing] = await q(
-      "SELECT id FROM workspaces WHERE created_by=? ORDER BY id LIMIT 1",
+    const [account] = await q(
+      "SELECT state FROM folio_accounts WHERE user_id=? FOR UPDATE",
       user.id,
     );
-    if (existing) return existing.id;
-    const w = String(
-      (
-        await q(
-          "INSERT INTO workspaces(name,created_by) VALUES(?,?)",
-          name + "’s workspace",
-          user.id,
-        )
-      ).insertId,
+    check(
+      !account || account.state === "approved",
+      409,
+      "account_requires_review",
     );
-    await q(
-      "INSERT INTO workspace_members(workspace_id,user_id,member_role) VALUES(?,?,'owner')",
-      w,
-      user.id,
-    );
-    return w;
+    if (admin) {
+      check(
+        user.password_hash === hash ||
+          (await verify(password, user.password_hash)),
+        409,
+        "existing_account_password_mismatch",
+      );
+      await q(
+        "INSERT INTO folio_accounts(user_id,state,is_admin) VALUES(?,'approved',1) ON DUPLICATE KEY UPDATE is_admin=1",
+        user.id,
+      );
+    }
+    return ensureWorkspace(q, user.id, name);
   });
+}
+// Call while holding the user row lock. Membership and approval commit together.
+export async function ensureWorkspace(q, userId, name) {
+  const [existing] = await q(
+    "SELECT id FROM workspaces WHERE created_by=? ORDER BY id LIMIT 1",
+    userId,
+  );
+  if (existing) return existing.id;
+  const w = String(
+    (
+      await q(
+        "INSERT INTO workspaces(name,created_by) VALUES(?,?)",
+        name + "’s workspace",
+        userId,
+      )
+    ).insertId,
+  );
+  await q(
+    "INSERT INTO workspace_members(workspace_id,user_id,member_role) VALUES(?,?,'owner')",
+    w,
+    userId,
+  );
+  return w;
 }

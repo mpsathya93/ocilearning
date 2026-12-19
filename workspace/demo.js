@@ -10,7 +10,7 @@ check(
 await inspect();
 const email = "demo-" + token().slice(0, 5) + "@folio.test",
   password = token().slice(0, 16);
-const w = await provision(email, "Sathya", password);
+const w = await provision(email, "Sathya", password, { admin: true });
 const server = app.listen(3100, "127.0.0.1");
 await once(server, "listening");
 let cookie = "";

@@ -2,7 +2,15 @@ import express from "express";
 import { ZodError } from "zod";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
-import { check, inspect, token, transaction, verify } from "./db.js";
+import { check, inspect, token, transaction } from "./db.js";
+import {
+  register,
+  authenticate,
+  actor,
+  adminRoutes,
+  requestReset,
+  resetPassword,
+} from "./accounts.js";
 import { context, projects } from "./access.js";
 import { pages } from "./pages.js";
 import { collections } from "./collections.js";
@@ -65,32 +73,40 @@ api.use((req, res, next) => {
   next();
 });
 api.use(express.json({ limit: "3mb" }));
-api.post("/login", async (req, res) => {
-  const key = req.ip;
-  const limit = attempts.get(key);
-  if (!limit || limit.until < Date.now())
+function limit(req, scope, max) {
+  const key = scope + ":" + req.ip;
+  if (!attempts.has(key) || attempts.get(key).until < Date.now())
     attempts.set(key, { n: 0, until: Date.now() + 60000 });
-  check(++attempts.get(key).n <= 15, 429, "try_later");
-  const { email, password } = req.body || {};
-  check(
-    typeof email === "string" &&
-      typeof password === "string" &&
-      password.length <= 256,
-    401,
-    "invalid_login",
-  );
-  const [u] = await transaction((q) =>
-    q(
-      "SELECT id,password_hash FROM users WHERE email=? AND disabled_at IS NULL",
-      email.trim(),
-    ),
-  );
-  check(await verify(password, u?.password_hash), 401, "invalid_login");
+  check(++attempts.get(key).n <= max, 429, "try_later");
+  return key;
+}
+api.post("/signup", async (req, res) => {
+  limit(req, "signup", 8);
+  await register(req.body);
+  res.status(202).json({ ok: true });
+});
+api.post("/forgot-password", async (req, res) => {
+  limit(req, "forgot", 8);
+  await requestReset(req.body?.email);
+  res.status(202).json({ ok: true });
+});
+api.post("/reset-password", async (req, res) => {
+  limit(req, "reset", 8);
+  await resetPassword(req.body);
+  res.json({ ok: true });
+});
+api.post("/login", async (req, res) => {
+  const key = limit(req, "login", 15);
+  const u = await authenticate(req.body);
   attempts.delete(key);
   sessions.delete(req.sid);
   const sid = token(),
     maxAge = 12 * 3600000;
-  sessions.set(sid, { user: u.id, until: Date.now() + maxAge });
+  sessions.set(sid, {
+    user: u.id,
+    version: String(u.version),
+    until: Date.now() + maxAge,
+  });
   res
     .cookie(cookie, sid, {
       secure: production,
@@ -108,19 +124,16 @@ api.post("/logout", (req, res) => {
 api.use(async (req, res, next) => {
   const s = sessions.get(req.sid);
   check(s && s.until > Date.now(), 401, "session_expired");
-  req.user = s.user;
+  req.session = s;
   next();
 });
+adminRoutes(api);
 api.get("/session", async (req, res) => {
   const results = await transaction(async (q) => {
-    const [user] = await q(
-      "SELECT id,display_name name,email FROM users WHERE id=? AND disabled_at IS NULL",
-      req.user,
-    );
-    check(user, 401, "session_expired");
+    const user = await actor(q, req.session);
     const workspaces = await q(
       "SELECT id,name,member_role role FROM workspaces JOIN workspace_members ON workspace_id=id WHERE user_id=? AND revoked_at IS NULL ORDER BY id",
-      req.user,
+      user.id,
     );
     return { user, workspaces, projects };
   });
@@ -130,7 +143,8 @@ function route(method, path, handler, status = 200) {
   api[method](path, async (req, res) => {
     const write = method !== "get";
     const data = await transaction(async (q) => {
-      const ctx = await context(q, req.user, req.params, write);
+      const user = await actor(q, req.session);
+      const ctx = await context(q, user.id, req.params, write);
       return handler(ctx, req);
     }, write);
     res.status(status).json(data);
@@ -146,23 +160,33 @@ api.use((e, req, res, next) => {
     dup = e.code === "ER_DUP_ENTRY";
   const status = invalid ? 422 : dup ? 409 : e.status || 500;
   if (status >= 500) console.error(req.requestId, e.code || e.name);
-  res
-    .status(status)
-    .json({
-      code: invalid
-        ? "invalid_input"
-        : dup
-          ? "duplicate_name"
-          : status >= 500
-            ? "internal_error"
-            : e.code || "invalid_request",
-      requestId: req.requestId,
-      field: invalid ? e.issues[0].path.join(".") : e.field,
-      proof: e.proof,
-      changes: e.changes,
-    });
+  res.status(status).json({
+    code: invalid
+      ? "invalid_input"
+      : dup
+        ? "duplicate_name"
+        : status >= 500
+          ? "internal_error"
+          : e.code || "invalid_request",
+    requestId: req.requestId,
+    field: invalid ? e.issues[0].path.join(".") : e.field,
+    proof: e.proof,
+    changes: e.changes,
+  });
 });
 app.use(express.static(publicDir));
+app.get(
+  [
+    "/login",
+    "/signup",
+    "/pending",
+    "/forgot-password",
+    "/reset-password",
+    "/admin/users",
+    "/admin/approvals",
+  ],
+  (_, res) => res.sendFile(publicDir + "index.html"),
+);
 app.get(/^\/(p|db)\/\d+$/, (_, res) => res.sendFile(publicDir + "index.html"));
 if (
   process.argv[1] &&
