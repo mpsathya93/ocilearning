@@ -1,0 +1,18 @@
+[Unit]
+Description=Talking Photo Album
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/talking-photo-album
+ExecStart=/usr/bin/java -cp /opt/talking-photo-album Hello
+Environment=PORT=8080
+Environment=ALBUM_DATA=/var/lib/talking-photo-album
+User=album
+Group=album
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
